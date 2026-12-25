@@ -507,6 +507,15 @@ class PortfolioManager:
         if strategy == StrategyType.DAILY_INCOME:
             daily_budget = self.account_size * (self.max_daily_loss_pct / 100)
             contracts = int(math.floor(daily_budget / max_risk_per_contract))
+            if contracts < 1:
+                # One contract would risk more than the daily loss budget:
+                # skip the trade instead of forcing min_contracts.
+                logger.warning(
+                    f"Position sizing: skip {strategy.value}: 1 contract risks "
+                    f"${max_risk_per_contract:,.2f}, more than the daily loss budget "
+                    f"${daily_budget:,.2f} ({self.max_daily_loss_pct}% of ${self.account_size:,.2f})"
+                )
+                return 0
             contracts = max(self.min_contracts, contracts)
             contracts = min(contracts, self.daily_contracts)
             contracts = min(contracts, self.max_contracts)
@@ -536,7 +545,10 @@ class PortfolioManager:
         """Return (calculated DI contracts, daily cap) for display."""
         max_risk = self.spread_width * 100
         budget = self.account_size * (self.max_daily_loss_pct / 100)
-        raw = max(self.min_contracts, int(math.floor(budget / max_risk)))
+        floor_contracts = int(math.floor(budget / max_risk))
+        if floor_contracts < 1:
+            return 0, self.daily_contracts  # 1 contract exceeds the budget: DI skips
+        raw = max(self.min_contracts, floor_contracts)
         calculated = min(raw, self.daily_contracts, self.max_contracts)
         return calculated, self.daily_contracts
 

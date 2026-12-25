@@ -49,12 +49,13 @@ class TestDIBudgetSizing:
                               spread_width=5.0, daily_contracts=7, max_contracts=10)
         assert pm.calculate_position_size(StrategyType.DAILY_INCOME, 500) == 7
 
-    def test_min_contracts_floor(self):
-        """Tiny budget should still return min_contracts."""
+    def test_min_contracts_not_forced_over_budget(self):
+        """Tiny budget: 1 contract risks more than the daily loss budget, so skip (0)."""
         pm = PortfolioManager(account_size=1000, max_daily_loss_pct=1.0,
                               daily_contracts=7, max_contracts=10, min_contracts=1)
+        # $1,000 * 1% = $10 budget < $500 risk per contract
         result = pm.calculate_position_size(StrategyType.DAILY_INCOME, 500)
-        assert result >= 1
+        assert result == 0
 
     def test_invalid_risk_returns_min(self):
         """Zero or negative risk per contract returns min_contracts."""

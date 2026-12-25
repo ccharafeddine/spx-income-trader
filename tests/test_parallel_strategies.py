@@ -1566,8 +1566,8 @@ class TestMaxContractsEnforcement:
 
         assert result == 1, f"max_contracts=1 must stick, got {result}"
 
-    def test_small_account_produces_1_contract(self):
-        """Small account with 2% loss limit should produce 1 contract, not 0."""
+    def test_small_account_skips_when_one_contract_exceeds_budget(self):
+        """Small account where 1 contract risks more than the 2% daily loss budget skips (0)."""
         from src.core.portfolio_manager import PortfolioManager, StrategyType
 
         pm = PortfolioManager(
@@ -1580,13 +1580,13 @@ class TestMaxContractsEnforcement:
         )
 
         # $5k * 2% = $100 budget / $500 risk = 0.2 -> floor(0.2) = 0
-        # Clamped to min_contracts=1
+        # Not clamped up to min_contracts: trading 1 would risk 5x the budget
         result = pm.calculate_position_size(
             strategy=StrategyType.DAILY_INCOME,
             max_risk_per_contract=500.0,
         )
 
-        assert result == 1, f"min_contracts=1 must be the floor, got {result}"
+        assert result == 0, f"DI must skip when 1 contract exceeds the budget, got {result}"
 
 
 class TestPartialFillAcceptance:
