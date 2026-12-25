@@ -299,9 +299,9 @@ class BacktestEngine:
         self._tnt_position: Optional[Dict] = None  # For TNT exit checks
         self._tnt_entry_date: Optional[date] = None
 
-        # SPX open/close for morning bias filter (full-day return)
+        # SPX day open (morning bias filter) and day close (daily_move_pct reporting)
         self._spx_open: float = 0.0
-        self._spx_close: float = 0.0  # Day close for full-day return filter
+        self._spx_close: float = 0.0  # Day close, recorded on trades as daily_move_pct
         self._direction_filter_skips: int = 0
 
         # Daily counters
@@ -497,7 +497,7 @@ class BacktestEngine:
         spx_open = float(day_bars.iloc[0]['open'])
         self._spx_open = spx_open  # For morning bias filter access
         spx_close = float(day_bars.iloc[-1]['close'])
-        self._spx_close = spx_close  # For full-day return filter
+        self._spx_close = spx_close  # Recorded on trades as daily_move_pct
         max_daily_loss = self.broker.balance * (self.max_daily_loss_pct / 100.0)
 
         for timestamp, row in day_bars.iterrows():
@@ -646,18 +646,20 @@ class BacktestEngine:
         if direction is None:
             return
 
-        # Morning bias filter: block counter-trend DI entries
-        # In backtest mode, uses full-day return (spx_close vs spx_open) since
-        # the day's data is known. This matches the dashboard direction drill-down.
+        # Morning bias filter: block counter-trend DI entries.
+        # Uses the move from the open to this bar's close, which is the price
+        # known when the bar completes (the same reference live trading uses).
+        # The day's final close is not known at that moment, so using it would
+        # leak the day's outcome into the entry decision.
         if self.strategy.di_morning_bias_filter:
             allowed, regime, move_pct = SPXIncomeStrategy.check_morning_bias_filter(
-                direction, self._spx_open, self._spx_close
+                direction, self._spx_open, bar.close
             )
             if not allowed:
                 self._direction_filter_skips += 1
                 logger.debug(
                     f"[BT] {bar_dt.strftime('%Y-%m-%d %H:%M')} DI {direction.value} setup skipped - "
-                    f"day return is {regime} ({'+' if move_pct >= 0 else ''}{move_pct:.2f}%)"
+                    f"move from open is {regime} ({'+' if move_pct >= 0 else ''}{move_pct:.2f}%)"
                 )
                 return
 

@@ -196,156 +196,202 @@ def _make_engine(di_morning_bias_filter=True):
     return engine
 
 
-def _make_bearish_pulse_bar(dt):
+def _make_bearish_pulse_bar(dt, close=4991.0):
     """Create a bar classified as BEARISH_PULSE by the pulse detector.
 
     Bearish pulse: close < open, close at bottom of range (<=10%).
+    The bar is shifted so it closes at ``close``.
     """
+    shift = close - 4991.0
     return Bar(
         timestamp=dt,
-        open=5010.0,
-        high=5012.0,
-        low=4990.0,
-        close=4991.0,  # 4.5% of range
+        open=5010.0 + shift,
+        high=5012.0 + shift,
+        low=4990.0 + shift,
+        close=close,  # 4.5% of range
     )
 
 
-def _make_bullish_pulse_bar(dt):
+def _make_bullish_pulse_bar(dt, close=5010.0):
     """Create a bar classified as BULLISH_PULSE by the pulse detector.
 
     Bullish pulse: close > open, close at top of range (>=90%).
+    The bar is shifted so it closes at ``close``.
     """
+    shift = close - 5010.0
     return Bar(
         timestamp=dt,
-        open=4990.0,
-        high=5012.0,
-        low=4990.0,
-        close=5010.0,  # 90.9% of range
+        open=4990.0 + shift,
+        high=5012.0 + shift,
+        low=4990.0 + shift,
+        close=close,  # 90.9% of range
     )
 
 
+BAR_DT = ET.localize(datetime(2024, 1, 3, 10, 0))
+DAY_OPEN = 5000.0
+
+
 class TestMorningBiasFilterBacktest:
-    """Test that morning bias filter uses full-day return in backtest engine."""
+    """Backtest morning bias filter uses the move from the open to the setup
+    bar's close (what is known when the bar completes), not the full-day close."""
 
-    def test_bearish_skipped_on_up_day(self):
-        """Bearish DI pulse skipped when full-day return is Up (>0.25%)."""
+    def test_bearish_skipped_when_move_at_bar_close_is_up(self):
+        """Bearish DI pulse skipped when SPX is Up (>0.25%) at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 5020.0  # +0.4% full-day return (Up)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bearish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bearish_pulse_bar(BAR_DT, close=5020.0)  # +0.4% (Up)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is None
         assert engine._direction_filter_skips == 1
 
-    def test_bullish_proceeds_on_up_day(self):
-        """Bullish DI pulse proceeds when full-day return is Up."""
+    def test_bullish_proceeds_when_move_at_bar_close_is_up(self):
+        """Bullish DI pulse proceeds when SPX is Up at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 5020.0  # +0.4% full-day return (Up)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bullish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bullish_pulse_bar(BAR_DT, close=5020.0)  # +0.4% (Up)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is not None
         assert engine._pending_setup['direction'] == TradeDirection.BULLISH
         assert engine._direction_filter_skips == 0
 
-    def test_bullish_skipped_on_down_day(self):
-        """Bullish DI pulse skipped when full-day return is Down (<-0.25%)."""
+    def test_bullish_skipped_when_move_at_bar_close_is_down(self):
+        """Bullish DI pulse skipped when SPX is Down (<-0.25%) at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 4975.0  # -0.5% full-day return (Down)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bullish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bullish_pulse_bar(BAR_DT, close=4975.0)  # -0.5% (Down)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is None
         assert engine._direction_filter_skips == 1
 
-    def test_bullish_skipped_on_strong_down_day(self):
-        """Bullish DI pulse skipped on Strong Down (<-1%) full-day return."""
+    def test_bullish_skipped_when_move_at_bar_close_is_strong_down(self):
+        """Bullish DI pulse skipped when SPX is Strong Down (<-1%) at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 4925.0  # -1.5% full-day return (Strong Down)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bullish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bullish_pulse_bar(BAR_DT, close=4925.0)  # -1.5% (Strong Down)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is None
         assert engine._direction_filter_skips == 1
 
-    def test_bullish_allowed_on_flat_day_backtest(self):
-        """Bullish DI pulse proceeds when full-day return is Flat."""
+    def test_bullish_allowed_when_move_at_bar_close_is_flat(self):
+        """Bullish DI pulse proceeds when SPX is Flat at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 4995.0  # -0.1% full-day return (Flat)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bullish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bullish_pulse_bar(BAR_DT, close=4995.0)  # -0.1% (Flat)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is not None
         assert engine._pending_setup['direction'] == TradeDirection.BULLISH
         assert engine._direction_filter_skips == 0
 
-    def test_filter_disabled_allows_bearish_on_up_day(self):
-        """With filter disabled, bearish DI pulse proceeds on Up days."""
+    def test_filter_disabled_allows_bearish_on_up_move(self):
+        """With filter disabled, bearish DI pulse proceeds on Up moves."""
         engine = _make_engine(di_morning_bias_filter=False)
-        engine._spx_open = 5000.0
-        engine._spx_close = 5020.0  # +0.4% full-day return (Up)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bearish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bearish_pulse_bar(BAR_DT, close=5020.0)  # +0.4% (Up)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is not None
         assert engine._pending_setup['direction'] == TradeDirection.BEARISH
         assert engine._direction_filter_skips == 0
 
-    def test_bearish_allowed_on_flat_day(self):
-        """Bearish DI pulse proceeds when full-day return is Flat."""
+    def test_bearish_allowed_when_move_at_bar_close_is_flat(self):
+        """Bearish DI pulse proceeds when SPX is Flat at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 5005.0  # +0.1% full-day return (Flat)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bearish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bearish_pulse_bar(BAR_DT, close=5005.0)  # +0.1% (Flat)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is not None
         assert engine._direction_filter_skips == 0
 
-    def test_bearish_allowed_on_down_day(self):
-        """Bearish DI pulse proceeds when full-day return is Down."""
+    def test_bearish_allowed_when_move_at_bar_close_is_down(self):
+        """Bearish DI pulse proceeds when SPX is Down at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 4970.0  # -0.6% full-day return (Down)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bearish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bearish_pulse_bar(BAR_DT, close=4970.0)  # -0.6% (Down)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is not None
         assert engine._direction_filter_skips == 0
 
-    def test_bearish_skipped_on_strong_up_day(self):
-        """Bearish DI pulse skipped on Strong Up (>1%) full-day return."""
+    def test_bearish_skipped_when_move_at_bar_close_is_strong_up(self):
+        """Bearish DI pulse skipped when SPX is Strong Up (>1%) at the bar close."""
         engine = _make_engine(di_morning_bias_filter=True)
-        engine._spx_open = 5000.0
-        engine._spx_close = 5060.0  # +1.2% full-day return (Strong Up)
+        engine._spx_open = DAY_OPEN
 
-        bar_dt = ET.localize(datetime(2024, 1, 3, 10, 0))
-        bar = _make_bearish_pulse_bar(bar_dt)
-        engine._check_for_setup(bar, bar_dt, vix=15.0)
+        bar = _make_bearish_pulse_bar(BAR_DT, close=5060.0)  # +1.2% (Strong Up)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
 
         assert engine._pending_setup is None
         assert engine._direction_filter_skips == 1
+
+    # --- No look-ahead: the day's final close must not affect the decision ---
+
+    def test_later_selloff_does_not_block_bullish_setup(self):
+        """Bullish pulse with a Flat move at bar close is allowed even if the
+        day later sells off (full-day close Down)."""
+        engine = _make_engine(di_morning_bias_filter=True)
+        engine._spx_open = DAY_OPEN
+        engine._spx_close = 4950.0  # -1.0% full-day return, unknown at 10:00
+
+        bar = _make_bullish_pulse_bar(BAR_DT, close=4998.0)  # -0.04% (Flat)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
+
+        assert engine._pending_setup is not None
+        assert engine._pending_setup['direction'] == TradeDirection.BULLISH
+        assert engine._direction_filter_skips == 0
+
+    def test_later_rally_does_not_block_bearish_setup(self):
+        """Bearish pulse with a Flat move at bar close is allowed even if the
+        day later rallies (full-day close Up)."""
+        engine = _make_engine(di_morning_bias_filter=True)
+        engine._spx_open = DAY_OPEN
+        engine._spx_close = 5060.0  # +1.2% full-day return, unknown at 10:00
+
+        bar = _make_bearish_pulse_bar(BAR_DT, close=5002.0)  # +0.04% (Flat)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
+
+        assert engine._pending_setup is not None
+        assert engine._pending_setup['direction'] == TradeDirection.BEARISH
+        assert engine._direction_filter_skips == 0
+
+    def test_later_rally_does_not_rescue_bullish_setup(self):
+        """Bullish pulse already Down at bar close is skipped even if the day
+        later rallies (full-day close Up)."""
+        engine = _make_engine(di_morning_bias_filter=True)
+        engine._spx_open = DAY_OPEN
+        engine._spx_close = 5050.0  # +1.0% full-day return, unknown at 10:00
+
+        bar = _make_bullish_pulse_bar(BAR_DT, close=4975.0)  # -0.5% (Down)
+        engine._check_for_setup(bar, BAR_DT, vix=15.0)
+
+        assert engine._pending_setup is None
+        assert engine._direction_filter_skips == 1
+
+    def test_decision_independent_of_full_day_close(self):
+        """Same setup bar, different full-day closes -> same decision."""
+        outcomes = []
+        for day_close in (4900.0, 5000.0, 5100.0):
+            engine = _make_engine(di_morning_bias_filter=True)
+            engine._spx_open = DAY_OPEN
+            engine._spx_close = day_close
+            bar = _make_bearish_pulse_bar(BAR_DT, close=5020.0)  # +0.4% (Up)
+            engine._check_for_setup(bar, BAR_DT, vix=15.0)
+            outcomes.append((engine._pending_setup is None, engine._direction_filter_skips))
+        assert outcomes == [(True, 1)] * 3
 
     def test_direction_filter_skips_in_report(self):
         """Backtest report should include direction_filter_skips count."""
